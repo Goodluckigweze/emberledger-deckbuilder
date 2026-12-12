@@ -13,6 +13,7 @@ const app = document.getElementById("app");
 function paint() { app.innerHTML = render(run, ui); }
 
 function act(name, arg) {
+  ui.burning = null; // staged burn visual only; any real action clears it
   if (name === "keeper") run.startRun(Number(arg));
   else if (name === "node") run.enterNode(arg);
   else if (name === "target") run.combat.target = Number(arg);
@@ -31,6 +32,8 @@ function act(name, arg) {
   else if (name === "removecard") run.removeCard(Number(arg));
   else if (name === "event") run.chooseEvent(arg);
   else if (name === "leaveevent") run.screen = "map";
+  else if (name === "compendium") { ui.prevScreen = run.screen; run.screen = "compendium"; }
+  else if (name === "closecompendium") run.screen = ui.prevScreen && ui.prevScreen !== "compendium" ? ui.prevScreen : "title";
   else if (name === "again") { run = new Run(seed + Math.floor(Math.random() * 1e6)); ui.burnMode = false; }
   paint();
 }
@@ -44,8 +47,9 @@ app.addEventListener("contextmenu", (ev) => {
   if (el) { ev.preventDefault(); run.playCard(Number(el.dataset.arg), true); ui.burnMode = false; paint(); }
 });
 addEventListener("keydown", (ev) => {
-  if (run.screen !== "combat") return;
   const k = ev.key.toLowerCase();
+  if (k === "c") { act(run.screen === "compendium" ? "closecompendium" : "compendium"); return; }
+  if (run.screen !== "combat") return;
   if (k >= "1" && k <= "9") act("card", Number(k) - 1);
   else if (k === "b") act("burnmode");
   else if (k === "s") act("stoke");
@@ -130,6 +134,11 @@ function stageBoss() {
   boss.intent = { kind: "attack", amt: 19, label: "⚔ Charge 19" };
   c.turn = 6; c.energy = 2; c.block = 14; c.buffs.str = 3; c.buffs.thorns = 2;
   stageCombat(run, [[23, 7, 1], [30, 5, 1], [48, 6, 0], [34, 4, 0], [29, 3, 0]], [9, 6, 1]);
+  // The signature moment, caught mid-burn: the Sootblack Pyre Ledger+ is
+  // ablaze for double effect and +2 Ember, then gone for the run. The
+  // Ember total still shows the pre-burn 11; the badge is the incoming +2.
+  ui.burning = 0;
+  run.message = "🔥 BURNING Sootblack Pyre Ledger+ — ×2 effect, +2 Ember, gone for the run";
   run.log = [
     "The Gilded Warden wards itself for 5 Block.",
     "Vesna audits the margin: the Gilded card also draws 1.",
@@ -137,10 +146,18 @@ function stageBoss() {
   ];
 }
 
+function stageCompendium() {
+  // The compendium is a real in-game screen (Ledger button / C key),
+  // rendered straight from the data tables; staging just opens it.
+  ui.prevScreen = "title";
+  run.screen = "compendium";
+}
+
 const shot = params.get("shot");
 if (shot === "cover") stageCover();
 else if (shot === "map") stageMap();
 else if (shot === "reward") stageReward();
+else if (shot === "compendium") stageCompendium();
 else if (shot === "boss") stageBoss();
 
 window.EMBER = { get run() { return run; }, act, TALISMAN_POOL };
