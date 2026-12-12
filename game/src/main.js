@@ -2,7 +2,7 @@
 // shortcuts, and deterministic ?shot= staging used for the entry screenshots.
 import { Run } from "./engine.js";
 import { render } from "./render.js";
-import { TALISMAN_POOL } from "./data.js";
+import { TALISMAN_POOL, BOSSES } from "./data.js";
 
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get("seed") || 20261212);
@@ -73,38 +73,15 @@ function stageCombat(runRef, handSpecs, piles) {
 }
 
 function stageCover() {
-  run.startRun(0);
-  growDeck(run, [[8, 0, 0], [18, 3, 0], [31, 2, 1], [35, 2, 0], [52, 0, 0], [26, 0, 0], [45, 0, 0], [10, 1, 0]]);
-  run.talismans = [12, 20, 33];
-  run.hp = 47; run.gold = 143; run.ember = 7;
-  const node = setFloor(run, 7, 1);
-  run.reachable().forEach((n, i) => { n.kind = i === 0 ? "elite" : "shop"; });
-  node.kind = "fight";
-  run.startCombat("fight");
-  const c = run.combat;
-  c.enemies = [run.foeFor(7, false), run.foeFor(7, false)];
-  c.enemies[0].name = "Deep Cinder Hound"; c.enemies[0].species = 0; c.enemies[0].hue = 18;
-  c.enemies[0].horns = 2; c.enemies[0].eyes = 2;
-  c.enemies[0].hp = 31; c.enemies[0].maxHp = 49; c.enemies[0].burn = 4; c.enemies[0].vuln = 2;
-  c.enemies[0].intent = { kind: "attack", amt: 11, label: "⚔ Attack 11" };
-  c.enemies[1].name = "Ledger Wraith"; c.enemies[1].species = 2; c.enemies[1].hue = 210;
-  c.enemies[1].horns = 0; c.enemies[1].eyes = 2;
-  c.enemies[1].hp = 38; c.enemies[1].maxHp = 40; c.enemies[1].weak = 1;
-  c.enemies[1].intent = { kind: "drain", amt: 6, label: "♥ Drain 6" };
-  c.turn = 3; c.energy = 2; c.block = 9; c.target = 0;
-  c.buffs.str = 2;
-  stageCombat(run, [[2, 0, 0], [30, 2, 1], [6, 0, 0], [34, 0, 0], [8, 0, 0]], [8, 4, 1]);
-  run.log = [
-    "BURNED Ashen Careful Tally is ash. Gone from your deck for this run. +2 Ember.",
-    "1 unspent Energy becomes 2 Ember. The road ahead brightens.",
-    "Deep Cinder Hound burns for 4.",
-  ];
+  // The cover is the title screen itself: the burn mechanic in the tagline,
+  // the true content counts, and all four keepers ready to pick.
+  run.screen = "title";
 }
 
 function stageMap() {
   run.startRun(1);
   growDeck(run, [[24, 0, 0], [37, 1, 0], [53, 2, 0], [15, 3, 1], [39, 2, 0], [44, 1, 0]]);
-  run.talismans = [4, 16, 41];
+  run.talismans = [8, 40, 65]; // Wax Iron Margin, Wax Warm Binding, Iron Spare Wick
   run.hp = 52; run.gold = 121; run.ember = 9;
   setFloor(run, 5, 1);
   run.screen = "map";
@@ -117,37 +94,45 @@ function stageMap() {
 function stageReward() {
   run.startRun(0);
   growDeck(run, [[8, 0, 0], [18, 3, 0], [31, 2, 1], [35, 2, 0], [52, 0, 0], [26, 0, 0], [45, 0, 0], [10, 1, 0], [55, 2, 0]]);
-  run.talismans = [12, 20, 33];
+  run.talismans = [24, 32, 56]; // Wax Pocket Lantern, Wax Gilt Bookmark, Wax Thorn Seal
   run.hp = 41; run.gold = 188; run.ember = 6;
   setFloor(run, 8, 0);
   run.reward = {
     gold: 68,
-    cards: [run.newCard(23, 0), run.newCard(54, 2), run.newCard(27, 3)],
-    talisman: 46,
+    cards: [run.newCard(23, 7), run.newCard(54, 6), run.newCard(27, 4)],
+    talisman: 90, // Brass Stone Cover (base 11, material 2)
   };
   run.screen = "reward";
-  run.log = ["Elite Ashen Charcoal Knight falls. +68 gold and a talisman."];
+  run.log = ["Elite Hollow Charcoal Knight falls. +68 gold and a talisman."];
 }
 
 function stageBoss() {
-  run.startRun(2);
-  growDeck(run, [[23, 0, 1], [18, 3, 0], [31, 2, 1], [54, 2, 0], [52, 0, 0], [26, 0, 1],
-    [45, 0, 0], [10, 1, 0], [55, 2, 0], [8, 0, 0], [37, 1, 0]]);
-  run.talismans = [0, 21, 33, 38, 46];
+  // Vesna, the fourth keeper, against the Gilded Warden: crown and wings,
+  // a ward-and-tax mechanic, and the new card forms in hand.
+  run.startRun(3);
+  growDeck(run, [[23, 7, 1], [18, 3, 0], [31, 2, 1], [54, 6, 0], [52, 0, 0], [26, 0, 1],
+    [45, 4, 0], [10, 1, 0], [55, 2, 0], [8, 0, 0], [37, 1, 0]]);
+  run.talismans = [80, 0, 56, 72, 88];
   run.hp = 38; run.gold = 64; run.ember = 11;
   setFloor(run, 13, 0);
   run.startCombat("boss");
   const c = run.combat;
   const boss = c.enemies[0];
-  boss.name = "Mother of Ashes"; boss.title = "who counts every ember twice";
-  boss.hp = 112; boss.maxHp = 186; boss.hue = 12; boss.horns = 2; boss.eyes = 2;
-  boss.burn = 6; boss.vuln = 1; boss.block = 8;
+  const def = BOSSES[6]; // The Gilded Warden
+  Object.assign(boss, {
+    name: def.name, title: def.title, maxHp: def.hp, dmg: def.dmg,
+    hue: def.hue, horns: def.horns, eyes: def.eyes,
+    crown: def.crown, halo: def.halo, wings: def.wings,
+    moves: def.moves, mech: def.mech, mechText: def.mechText,
+    enrageStr: def.enrageStr, enrageBlock: def.enrageBlock,
+  });
+  boss.hp = 118; boss.burn = 6; boss.vuln = 1; boss.block = 10;
   boss.intent = { kind: "attack", amt: 19, label: "⚔ Charge 19" };
-  c.turn = 6; c.energy = 2; c.block = 14; c.buffs.str = 3; c.buffs.thorns = 3;
-  stageCombat(run, [[23, 0, 1], [30, 2, 1], [48, 0, 0], [34, 0, 0], [29, 3, 0]], [9, 6, 1]);
+  c.turn = 6; c.energy = 2; c.block = 14; c.buffs.str = 3; c.buffs.thorns = 2;
+  stageCombat(run, [[23, 7, 1], [30, 5, 1], [48, 6, 0], [34, 4, 0], [29, 3, 0]], [9, 6, 1]);
   run.log = [
-    "Mother of Ashes burns for 7.",
-    "BURNED Waxen Second Wick is ash. +2 Ember. First burn was free.",
+    "The Gilded Warden wards itself for 5 Block.",
+    "Vesna audits the margin: the Gilded card also draws 1.",
     "3 unspent Energy becomes 6 Ember. The lantern roars.",
   ];
 }

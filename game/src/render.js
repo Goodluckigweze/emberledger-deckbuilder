@@ -30,14 +30,23 @@ export function foePortrait(foe, big = false) {
   const horns = foe.horns === 2
     ? `<path d="M28 34 Q10 8 26 2 Q30 20 40 28Z"/><path d="M72 34 Q90 8 74 2 Q70 20 60 28Z"/>`
     : foe.horns === 1 ? `<path d="M50 26 Q44 4 58 0 Q58 18 60 28Z"/>` : "";
+  const crown = foe.crown
+    ? `<path d="M32 24 L36 8 L45 18 L50 5 L55 18 L64 8 L68 24 Z" fill="#f2c14e" stroke="#8a6428" stroke-width="1.6"/>` : "";
+  const halo = foe.halo
+    ? `<ellipse cx="50" cy="10" rx="17" ry="5" fill="none" stroke="#ffe29a" stroke-width="3" opacity="0.9"/>` : "";
+  const wings = foe.wings
+    ? `<path d="M18 52 Q-6 30 2 62 Q8 78 20 74Z" fill="hsl(${foe.hue} 60% 18%)"/>
+       <path d="M82 52 Q106 30 98 62 Q92 78 80 74Z" fill="hsl(${foe.hue} 60% 18%)"/>` : "";
   const eyes = Array.from({ length: foe.eyes }, (_, i) => {
     const x = foe.eyes === 1 ? 50 : 34 + i * (32 / Math.max(1, foe.eyes - 1));
     return `<circle class="eye" cx="${x}" cy="46" r="4.5"/>`;
   }).join("");
   return `<svg class="portrait ${big ? "big" : ""}" viewBox="0 0 100 110" aria-label="${esc(foe.name)}">
     <ellipse class="glow" cx="50" cy="58" rx="46" ry="48"/>
+    ${wings}
     <g fill="hsl(${foe.hue} 55% 26%)">${horns}
     <path d="M50 22 Q82 30 84 66 Q86 98 62 104 L38 104 Q14 98 16 66 Q18 30 50 22Z"/></g>
+    ${crown}${halo}
     <path d="M30 78 Q50 66 70 78 Q60 92 50 88 Q40 92 30 78Z" fill="hsl(${foe.hue} 70% 14%)"/>
     ${eyes}
     <path d="M36 84 l5 8 5-8 5 8 5-8 5 8 5-8" stroke="#f5e6c8" stroke-width="2.4" fill="none"/>
@@ -91,6 +100,11 @@ export function renderTitle(run) {
       +2 Ember, and it leaves your deck for the whole run. Spend 3 Ember to Stoke for +1 Energy.
       Climb 13 floors. Kill the boss. Balance the ledger.</p>
     <div class="keepers">${keepers}</div>
+    <div class="burn-strip">
+      <span><b>END TURN</b> holding Energy → +2 Ember each</span>
+      <span class="burn-chip">🔥 <b>BURN</b> a card → ×2 effect, gone for the run</span>
+      <span><b>STOKE</b> 3 Ember → +1 Energy</span>
+    </div>
     <p class="keys">Mouse: click cards and rooms · Keys: 1–5 play · B burn-mode · S stoke · E end turn</p>
   </main>`;
 }
@@ -125,7 +139,7 @@ export function renderMap(run) {
         ${can ? `data-act="node" data-arg="${n.id}"` : ""} transform="translate(${p.x},${p.y})">
       <circle r="${n.kind === "boss" ? 23 : 16}"/>
       <text class="node-icon" y="6">${revealed ? NODE_ICON[n.kind] : "·"}</text>
-      ${revealed ? `<text class="node-label" y="31">${NODE_LABEL[n.kind]}</text>` : ""}
+      ${revealed ? `<text class="node-label" x="${n.kind === "boss" ? 28 : 21}" y="4">${NODE_LABEL[n.kind]}</text>` : ""}
     </g>`;
   }
   return `${hudHtml(run)}<main class="screen map-screen">
@@ -160,6 +174,7 @@ export function renderCombat(run, ui) {
       <div class="intent">${esc(e.intent ? e.intent.label : "…")}</div>
       ${foePortrait(e, e.boss)}
       <div class="enemy-name">${esc(e.name)}${e.title ? `<span>${esc(e.title)}</span>` : ""}</div>
+      ${e.mechText ? `<div class="boss-mech">♛ ${esc(e.mechText)} Enrages at half HP.</div>` : ""}
       <div class="hpbar"><i style="width:${Math.max(0, (e.hp / e.maxHp) * 100)}%"></i>
         <b>${e.hp} / ${e.maxHp} HP</b></div>
       <div class="status">${status || "&nbsp;"}</div>
@@ -217,7 +232,8 @@ export function renderReward(run) {
   const tal = r.talisman != null ? TALISMAN_POOL[r.talisman] : null;
   return `${hudHtml(run)}<main class="screen reward-screen">
     <h2>${r.treasure ? "✦ Treasure room" : "Room cleared"} — +${r.gold} gold</h2>
-    ${tal ? `<p class="talisman-gain">✦ Talisman: <b>${esc(tal.name)}</b> — ${esc(tal.text)} (+${tal.amt})</p>` : ""}
+    ${tal ? `<p class="talisman-gain">✦ Talisman gained: <b>${esc(tal.name)}</b> — ${esc(tal.text)} (+${tal.amt})<br>
+      <span class="talisman-count">Talismans: ${run.talismans.length} owned + 1 incoming = ${run.talismans.length + 1} after this reward</span></p>` : ""}
     ${cards ? `<p class="sub">Choose 1 card for the ledger, or skip and keep the deck lean.</p>
       <div class="choice-row">${cards}</div>` : ""}
     <button class="primary" data-act="reward" data-arg="-1">${cards ? "Skip the card" : "Take it and walk on"}</button>
@@ -254,10 +270,14 @@ export function renderShop(run) {
 
 export function renderRest(run) {
   const upgradable = run.deck.filter((d) => !d.up);
+  const restBonus = run.talismans.reduce((sum, id) => {
+    const t = TALISMAN_POOL[id];
+    return sum + (t.key === "restHeal" ? t.amt : 0);
+  }, 0);
   return `${hudHtml(run)}<main class="screen rest-screen">
     <h2>☾ A quiet room, a low flame</h2>
     <div class="choice-row">
-      <button class="service big" data-act="restheal">♥ Rest<span>Heal 30% of max HP (${run.hp}/${run.maxHp})</span></button>
+      <button class="service big" data-act="restheal">♥ Rest<span>Heal 30% of max HP${restBonus ? ` + ${restBonus} Hearth Bookmark` : ""} (${run.hp}/${run.maxHp})</span></button>
       <div class="service big static">✒ Rewrite a card<span>Upgrade one card below, permanently</span></div>
     </div>
     <div class="deck-grid">${upgradable.map((inst) =>
@@ -277,7 +297,7 @@ export function renderEvent(run) {
   const ev = run.event;
   return `${hudHtml(run)}<main class="screen event-screen">
     <div class="event-card">
-      <div class="event-kicker">? Event · floor ${run.floor}</div>
+      <div class="event-kicker">? Event · floor ${run.floor} · the ${esc(ev.twistDef.name)} twist</div>
       <h2>${esc(ev.title)}</h2>
       <p>${esc(ev.body)}</p>
       ${ev.resolved ? `<p class="resolved">${esc(ev.resolved)}</p>

@@ -130,16 +130,21 @@ export class Run {
   }
 
   foeFor(floor, elite) {
-    const depth = floor <= 4 ? 0 : floor <= 9 ? this.ri(2) : 1 + this.ri(2);
-    const pool = FOE_POOL.filter((f) => f.depth === (elite ? Math.min(2, depth + 1) : depth));
+    // Floor bands walk all six depths up the road; elites step one deeper.
+    const band = floor <= 2 ? [0, 0] : floor <= 4 ? [0, 1] : floor <= 6 ? [1, 2]
+      : floor <= 8 ? [2, 3] : floor <= 10 ? [3, 4] : [4, 5];
+    let depth = band[0] + this.ri(band[1] - band[0] + 1);
+    if (elite) depth = Math.min(5, depth + 1);
+    const pool = FOE_POOL.filter((f) => f.depth === depth);
     const base = this.pick(pool);
     const sp = FOE_SPECIES[base.species];
     const hp = Math.round(base.hp * (elite ? 1.5 : 1) * (0.92 + this.rng() * 0.16));
     return {
-      name: (elite ? "Elite " : "") + base.name, species: base.species,
+      name: (elite ? "Elite " : "") + base.name, species: base.species, depth,
       hp, maxHp: hp, block: 0,
       dmg: base.dmg + (elite ? 2 : 0) + (floor >= 8 ? 1 : 0) + (floor >= 11 ? 1 : 0),
-      hue: sp.hue, horns: sp.horns, eyes: sp.eyes, moves: sp.moves,
+      hue: base.hue, horns: base.horns, eyes: base.eyes, crown: base.crown,
+      halo: false, wings: depth >= 5, moves: sp.moves,
       burn: 0, weak: 0, vuln: 0, str: 0, intent: null, boss: false,
     };
   }
@@ -151,7 +156,10 @@ export class Run {
       enemies.push({
         name: b.name, title: b.title, species: -1, hp: b.hp, maxHp: b.hp,
         block: 0, dmg: b.dmg, hue: b.hue, horns: b.horns, eyes: b.eyes,
-        moves: ["slam", "charge", "howl", "drain"], burn: 0, weak: 0, vuln: 0,
+        crown: b.crown, halo: b.halo, wings: b.wings,
+        moves: b.moves, mech: b.mech, mechText: b.mechText,
+        enrageStr: b.enrageStr, enrageBlock: b.enrageBlock,
+        burn: 0, weak: 0, vuln: 0,
         str: 0, intent: null, boss: true, enraged: false,
       });
     } else {
@@ -161,7 +169,7 @@ export class Run {
     this.combat = {
       kind, enemies, turn: 0, energy: 0, maxEnergy: 3,
       drawPile: this.shuffle(this.deck.map((c) => ({ ...c }))),
-      hand: [], discard: [], exhausted: [], burnedThisFight: 0,
+      hand: [], discard: [], exhausted: [], burnedThisFight: 0, gildedDrawn: false,
       block: this.talismanBonus("startBlock"),
       buffs: {
         str: this.talismanBonus("str"), dex: this.talismanBonus("dex"),
@@ -170,6 +178,17 @@ export class Run {
       target: 0, over: false,
     };
     this.ember = Math.min(20, this.ember + this.talismanBonus("startEmber"));
+    // Opening-status talismans: every foe starts Vulnerable and/or Weak.
+    // Applied before startTurn so Weak already softens the first intents.
+    const startVuln = this.talismanBonus("startVuln");
+    const startWeak = this.talismanBonus("startWeak");
+    if (startVuln || startWeak) {
+      for (const e of enemies) { e.vuln += startVuln; e.weak += startWeak; }
+      this.say(`The margin is marked: foes start`
+        + `${startVuln ? ` ${startVuln} Vulnerable` : ""}`
+        + `${startVuln && startWeak ? " and" : ""}`
+        + `${startWeak ? ` ${startWeak} Weak` : ""}.`);
+    }
     this.screen = "combat";
     this.say(kind === "boss" ? "The last room. The ledger closes here, one way or the other."
       : `Floor ${this.floor}: ${enemies.map((e) => e.name).join(", ")} block the road.`);
@@ -216,7 +235,8 @@ export class Run {
     c.turn++;
     c.block = c.turn === 1 ? c.block : 0;
     c.energy = c.maxEnergy + (c.turn === 1 ? this.talismanBonus("firstEnergy") : 0);
-    if (c.buffs.emberTurn) this.gainEmber(c.buffs.emberTurn);
+    const turnEmber = c.buffs.emberTurn + this.talismanBonus("emberTurn");
+    if (turnEmber) this.gainEmber(turnEmber);
     const draw = 5 + c.buffs.draw + (c.turn === 1 ? this.talismanBonus("firstDraw") : 0);
     this.drawCards(draw);
     for (const e of c.enemies) if (e.hp > 0) this.rollIntent(e);
@@ -235,8 +255,14 @@ export class Run {
     enemy.block -= blocked; amt -= blocked;
     enemy.hp -= amt;
     if (enemy.boss && !enemy.enraged && enemy.hp > 0 && enemy.hp <= enemy.maxHp / 2) {
-      enemy.enraged = true; enemy.str += 3;
-      this.say(`${enemy.name} enrages: +3 Strength. The flame leans toward you.`);
+      enemy.enraged = true; enemy.str += enemy.enrageStr || 3;
+      if (enemy.enrageBlock) enemy.block += enemy.enrageBlock;
+      this.say(`${enemy.name} enrages: +${enemy.enrageStr || 3} Strength`
+        + `${enemy.enrageBlock ? ` and ${enemy.enrageBlock} Block` : ""}. The flame leans toward you.`);
+    }
+    if (amt > 0 && enemy.hp > 0 && enemy.mech?.reflect && this.screen === "combat") {
+      this.say(`${enemy.name} burns back for ${enemy.mech.reflect}.`);
+      this.damagePlayer(enemy.mech.reflect);
     }
     return amt;
   }
@@ -280,6 +306,16 @@ export class Run {
     if (fx.e) c.energy += fx.e * mult;
     if (fx.em) this.gainEmber(fx.em * mult);
     if (fx.h) this.hp = Math.min(this.maxHp, this.hp + fx.h * mult);
+    if (fx.g) { this.gold += fx.g * mult; this.stats.goldEarned += fx.g * mult; }
+    if (fx.self) {
+      this.hp = Math.max(1, this.hp - fx.self * mult);
+      this.say(`The soot bites back: lose ${fx.self * mult} HP.`);
+    }
+    // Vesna's passive: her first Gilded card each fight also draws 1.
+    if (this.keeper === 3 && inst.form === 4 && !c.gildedDrawn) {
+      c.gildedDrawn = true; this.drawCards(1);
+      this.say("Vesna audits the margin: the Gilded card also draws 1.");
+    }
     if (fx.st && target) target[fx.st[0]] += fx.st[1] * mult;
     if (fx.buff) {
       if (fx.buff[0] === "maxEnergy") c.maxEnergy += fx.buff[1] * mult;
@@ -292,6 +328,16 @@ export class Run {
       this.deck = this.deck.filter((d) => d.uid !== inst.uid);
       c.exhausted.push(inst);
       this.say(`${def.name} is ash. Gone from your deck for this run. +2 Ember.`);
+      // Burn talismans pay out on top of the flat +2 Ember.
+      const burnEmber = this.talismanBonus("burnEmber");
+      const burnBlock = this.talismanBonus("burnBlock");
+      const burnGold = this.talismanBonus("burnGold");
+      if (burnEmber) { this.gainEmber(burnEmber); this.say(`Ash Dividend: +${burnEmber} Ember from the burn.`); }
+      if (burnBlock) { c.block += burnBlock; this.say(`Cinder Aegis: +${burnBlock} Block from the burn.`); }
+      if (burnGold) {
+        this.gold += burnGold; this.stats.goldEarned += burnGold;
+        this.say(`Gilt Ashes: +${burnGold} gold sifted from the ash.`);
+      }
       if (this.keeper === 1) this.drawCards(1);
     } else if (def.type === "power" || fx.ex) c.exhausted.push(inst);
     else c.discard.push(inst);
@@ -328,6 +374,20 @@ export class Run {
       }
     }
     if (this.checkCombatEnd()) return;
+    // Boss passives run before the boss acts: wards, regrowth, lantern decay.
+    for (const e of c.enemies) {
+      if (e.hp <= 0 || !e.mech) continue;
+      if (e.mech.ward) { e.block += e.mech.ward; this.say(`${e.name} wards itself for ${e.mech.ward} Block.`); }
+      if (e.mech.regen) {
+        const healed = Math.min(e.mech.regen, e.maxHp - e.hp);
+        if (healed > 0) { e.hp += healed; this.say(`${e.name} knits itself back together for ${healed}.`); }
+      }
+      if (e.mech.decay && this.ember > 0) {
+        const drained = Math.min(e.mech.decay, this.ember);
+        this.ember -= drained;
+        this.say(`${e.name} dims the lantern: -${drained} Ember.`);
+      }
+    }
     for (const e of c.enemies) {
       if (e.hp <= 0 || this.screen !== "combat") continue;
       const it = e.intent;
@@ -341,6 +401,16 @@ export class Run {
           if (c.buffs.thorns > 0 && e.hp > 0) e.hp -= c.buffs.thorns;
           this.say(`${e.name} hits you for ${dealt}.`);
           if (this.screen !== "combat") return;
+          if (dealt > 0 && e.mech?.emberSteal && this.ember > 0) {
+            const stolen = Math.min(e.mech.emberSteal, this.ember);
+            this.ember -= stolen;
+            this.say(`${e.name} snuffs ${stolen} Ember from the lantern.`);
+          }
+          if (dealt > 0 && e.mech?.goldSteal && this.gold > 0) {
+            const taxed = Math.min(e.mech.goldSteal, this.gold);
+            this.gold -= taxed;
+            this.say(`${e.name} taxes ${taxed} gold from the ledger.`);
+          }
         }
         if (it.kind === "drain") e.hp = Math.min(e.maxHp, e.hp + it.amt);
       }
@@ -357,7 +427,8 @@ export class Run {
     c.over = true;
     this.stats.fights++;
     const gold = (c.kind === "boss" ? 120 : c.kind === "elite" ? 55 : 18 + this.ri(18))
-      + this.talismanBonus("gold");
+      + this.talismanBonus("gold") + (this.keeper === 3 ? 15 : 0)
+      + (c.kind === "elite" ? this.talismanBonus("eliteGold") : 0);
     this.gold += gold; this.stats.goldEarned += gold;
     const heal = this.talismanBonus("healAfter");
     if (heal) this.hp = Math.min(this.maxHp, this.hp + heal);
@@ -426,9 +497,12 @@ export class Run {
   }
 
   restHeal() {
-    this.hp = Math.min(this.maxHp, this.hp + Math.round(this.maxHp * 0.3));
+    const bonus = this.talismanBonus("restHeal");
+    this.hp = Math.min(this.maxHp, this.hp + Math.round(this.maxHp * 0.3) + bonus);
     this.screen = "map";
-    this.say("You rest by the lantern and mend.");
+    this.say(bonus
+      ? `You rest by the lantern and mend. The Hearth Bookmark adds ${bonus} more.`
+      : "You rest by the lantern and mend.");
   }
   upgradeCard(uid) {
     const card = this.deck.find((d) => d.uid === uid);
@@ -462,11 +536,39 @@ export class Run {
       if (t === 1) { this.gold = Math.max(0, this.gold - 60); this.deck.push(this.randomCard(2)); text = "60 gold changes hands. A rare page joins your deck."; }
       if (t === 2) { this.hp = Math.max(1, this.hp - 12); this.gainEmber(10); text = "The trial scorches you for 12, and the lantern drinks deep: +10 Ember."; }
       if (t === 3) { const c = this.pick(this.deck.filter((d) => !d.up)); if (c) c.up = true; this.hp = Math.max(1, this.hp - 5); text = "The secret rewrites a card stronger. It costs 5 HP to read."; }
+      if (t === 4) {
+        this.gold = Math.max(0, this.gold - 40);
+        const plain = this.shuffle(this.deck.filter((d) => !d.up));
+        plain.slice(0, 2).forEach((c) => { c.up = true; });
+        text = "40 gold settles the debt, and two cards are rewritten stronger in the margin.";
+      }
+      if (t === 5) {
+        if (this.rng() < 0.5) { this.deck.push(this.randomCard(2)); text = "The flame leans your way: a rare page joins your deck."; }
+        else { this.hp = Math.max(1, this.hp - 10); this.gainEmber(4); text = "The flame leans in: scorched for 10, but +4 Ember from the flare."; }
+      }
+      if (t === 6) {
+        if (this.deck.length > 6) this.deck.splice(this.ri(this.deck.length), 1);
+        const id = this.randomTalisman(); if (id != null) this.gainTalisman(id);
+        text = "A card goes into the fire and a talisman comes out of the ash.";
+      }
+      if (t === 7) { this.hp = Math.max(1, this.hp - 6); this.gold += 55; this.stats.goldEarned += 55; this.gainEmber(6); text = "The oath is sworn in ember: -6 HP, +55 gold, +6 Ember."; }
     } else {
       if (t === 0) { this.gold += 70; this.stats.goldEarned += 70; text = "You pocket 70 gold. The candles stay unlit behind you."; }
       if (t === 1) { this.gainEmber(5); text = "You walk away. Caution itself is fuel: +5 Ember."; }
       if (t === 2) { this.hp = Math.min(this.maxHp, this.hp + Math.round(this.maxHp * 0.25)); text = "You rest in the quiet and recover a quarter of your health."; }
       if (t === 3) { this.gainEmber(8); if (this.deck.length > 6) this.deck.splice(this.ri(this.deck.length), 1); text = "The page burns unread: +8 Ember, and a card is lost to the sparks."; }
+      if (t === 4) {
+        this.gold += 50; this.stats.goldEarned += 50;
+        this.maxHp = Math.max(20, this.maxHp - 4); this.hp = Math.min(this.hp, this.maxHp);
+        text = "You default and pocket 50 gold. The ledger takes 4 max HP as interest.";
+      }
+      if (t === 5) { this.hp = Math.min(this.maxHp, this.hp + 8); this.gainEmber(4); text = "Sure warmth: heal 8 and +4 Ember, no wager lost."; }
+      if (t === 6) { this.deck.push(this.randomCard(1)); this.ember = Math.max(0, this.ember - 4); text = "The deck stays whole and gains an uncommon card, but the lantern dims: -4 Ember."; }
+      if (t === 7) {
+        this.gold = Math.max(0, this.gold - 45);
+        this.hp = Math.min(this.maxHp, this.hp + Math.round(this.maxHp * 0.4));
+        text = "45 gold buys a proper mending: heal 40% of max HP.";
+      }
     }
     ev.resolved = text;
     this.say(text);
